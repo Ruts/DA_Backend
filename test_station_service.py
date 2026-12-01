@@ -113,6 +113,9 @@ class StationTests(unittest.TestCase):
         self.assertEqual(listed.status_code, 200, listed.text)
         self.assertEqual([u["phoneNumber"] for u in listed.json()["items"]], [inside["phoneNumber"]])
         self.assertEqual(listed.json()["items"][0]["stationName"], north["name"])
+        detail = self.client.get(f"/admin/farmers/{inside['phoneNumber']}", headers=staff)
+        self.assertEqual(detail.status_code, 200, detail.text)
+        self.assertEqual(detail.json()["revision"], self.farmers.find_user(inside["phoneNumber"])["_etag"])
         inbox = self.client.get("/staff/interactions?limit=1", headers=staff).json()
         self.assertEqual([i["owner"] for i in inbox["items"]], [inside["phoneNumber"]])
         self.assertIsNone(inbox["cursor"])
@@ -126,6 +129,7 @@ class StationTests(unittest.TestCase):
             f"/staff/interactions/{outside['phoneNumber']}/image",
             f"/staff/interactions/{outside['phoneNumber']}/image?source=advice",
             f"/staff/interactions?phone={outside['phoneNumber']}",
+            f"/admin/farmers/{outside['phoneNumber']}",
         ):
             response = self.client.get(path, headers=staff)
             self.assertEqual(response.status_code, 403, (path, response.text))

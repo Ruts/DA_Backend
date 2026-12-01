@@ -25,10 +25,14 @@ def record_portal_chat(interactions, chat):
         "id": "portal-" + hashlib.sha256(chat["id"].encode()).hexdigest(),
         "owner": chat_owner(chat), "direction": "inbound" if chat["role"] == "user" else "outbound",
         "message": chat["message"], "timestamp": timestamp.astimezone(timezone.utc).isoformat(),
-        "channel": "portal", "legacyChatId": chat["id"], "type": "text", "status": "stored",
+        "channel": chat.get("channel", "portal"), "legacyChatId": chat["id"],
+        "type": "image" if chat.get("imageBlob") else "text", "status": "stored",
     }
     if chat.get("farmId"):
         record["farmId"] = chat["farmId"]
+    for key in ("senderType", "staffPhone", "imageBlob"):
+        if chat.get(key):
+            record[key] = chat[key]
     try:
         interactions.create_item(record)
     except CosmosResourceExistsError:
@@ -121,6 +125,7 @@ def create_history_router(service, current_user):
                 "message": item["message"], "timestamp": item["timestamp"], "status": item["status"],
                 "channel": item.get("channel", "whatsapp"), "type": item.get("type", "text"),
                 "senderType": item.get("senderType"),
+                "farmId": item.get("farmId"), "photoId": item.get("legacyChatId") if item.get("imageBlob") else None,
             } for item in reversed(records)],
             "cursor": next_cursor,
         }

@@ -407,6 +407,13 @@ def create_admin_router(service, current_user):
         service.farmers.access.annotate_farmers(page["items"])
         return page
 
+    @router.get("/farmers/{phone}")
+    def farmer_detail(phone: str, actor=Depends(staff)):
+        user = service.farmers.authorised_user(actor, phone, include_inactive=True)
+        record = public_farmer(user)
+        service.farmers.access.annotate_farmers([record])
+        return record
+
     @router.post("/farmers", status_code=201)
     def create_farmer(values: FarmerCreate, actor=Depends(admin)):
         try:

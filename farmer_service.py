@@ -251,7 +251,7 @@ class FarmerService:
         phone = phone_id(user["phoneNumber"])
         records = list(self.interactions.query_items(
             "SELECT TOP 1 * FROM c WHERE ARRAY_CONTAINS(@phones, c.owner) AND c.direction = 'inbound' "
-            "AND (NOT IS_DEFINED(c.channel) OR c.channel != 'portal') "
+            "AND (NOT IS_DEFINED(c.channel) OR (c.channel != 'portal' AND c.channel != 'mobile')) "
             "ORDER BY c.timestamp DESC",
             parameters=[{"name": "@phones", "value": phone_aliases(phone)}], enable_cross_partition_query=True,
         ))
@@ -770,7 +770,7 @@ def create_router(service, current_user):
             clauses.append(f"ARRAY_CONTAINS(@phones, c.{field})")
             parameters = [{"name": "@phones", "value": phone_aliases(target)}]
         if source == "whatsapp":
-            clauses.append("(NOT IS_DEFINED(c.channel) OR c.channel != 'portal')")
+            clauses.append("(NOT IS_DEFINED(c.channel) OR (c.channel != 'portal' AND c.channel != 'mobile'))")
         if service.access:
             clause, scoped = service.access.scope(actor, "owner" if source == "whatsapp" else "user")
             if clause:
@@ -790,10 +790,12 @@ def create_router(service, current_user):
                 records.append({
                     "id": item["id"], "owner": item.get("user"),
                     "direction": "inbound" if item.get("role") == "user" else "outbound",
-                    "type": "image" if item.get("mediaId") else "text",
+                    "type": "image" if item.get("mediaId") or item.get("imageBlob") else "text",
                     "message": item.get("message", ""), "timestamp": item.get("timestamp"),
                     "status": "stored", "mediaId": item.get("mediaId"),
                     "senderType": item.get("senderType"), "staffPhone": item.get("staffPhone"),
+                    "channel": item.get("channel", "whatsapp"), "farmId": item.get("farmId"),
+                    "photoId": item["id"] if item.get("imageBlob") else None,
                 })
             else:
                 records.append({key: value for key, value in item.items() if not key.startswith("_")})

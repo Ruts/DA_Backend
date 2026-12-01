@@ -22,6 +22,7 @@ from meta_whatsapp import MetaWhatsApp, phone_aliases, phone_id, required
 from admin_service import AdminService, create_admin_router
 from station_service import StationService, create_station_router
 from conversation_history import create_history_router
+from mobile_api import create_mobile_router
 
 MODEL_DIR = "saved_models"
 IMAGE_SIZE = (128, 128)
@@ -115,6 +116,7 @@ interactions_container = database.get_container_client("whatsapp_interactions")
 blob_service_client = BlobServiceClient.from_connection_string(AZURE_STORAGE_CONNECTION_STRING)
 grid_images_client = blob_service_client.get_container_client("grid-images")
 user_images_client = blob_service_client.get_container_client("user-images")
+mobile_images_client = blob_service_client.get_container_client("mobile-crop-images")
 
 # Allow frontend to connect
 app.add_middleware(
@@ -186,7 +188,7 @@ async def get_current_user(request: Request):
         actor = admin_service.validate_actor(payload)
         if actor.get("passwordChangeRequired") and request.url.path not in {"/admin/session", "/admin/password"}:
             raise HTTPException(403, "Change your temporary password first.")
-        if not request.url.path.startswith(("/admin/", "/staff/", "/profiles/")):
+        if not request.url.path.startswith(("/admin/", "/staff/", "/profiles/", "/mobile/staff/", "/mobile/photos/")):
             raise HTTPException(403, "Use the staff portal to manage authorised farmer records.")
         return actor
     if not isinstance(payload.get("phone"), str):
@@ -246,6 +248,7 @@ admin_service = AdminService(farmer_service, create_token)
 app.include_router(create_admin_router(admin_service, get_current_user))
 app.include_router(create_station_router(station_service, admin_service, get_current_user))
 app.include_router(create_history_router(farmer_service, get_current_user))
+app.include_router(create_mobile_router(farmer_service, mobile_images_client, get_current_user))
 
 
 def reports_user(user=Depends(get_current_user)):

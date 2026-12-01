@@ -93,6 +93,8 @@ class Container:
             items = [i for i in items if i.get("active") is not False]
         if "c.channel != 'portal'" in query:
             items = [i for i in items if i.get("channel") != "portal"]
+        if "c.channel != 'mobile'" in query:
+            items = [i for i in items if i.get("channel") != "mobile"]
         if "COUNT(1)" in query:
             return Results([len(items)], 100)
         if "@since" in values and "c.timestamp" in query:
