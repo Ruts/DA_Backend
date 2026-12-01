@@ -1,4 +1,4 @@
-# 🌱 Digital Agronomist API
+# 🌱 IntelliFarms API
 
 Available at: https://dabackend-c8fcgxdhdyfff7am.canadacentral-01.azurewebsites.net/
 
@@ -43,7 +43,7 @@ Resuming does not re-send old questions or drafts; opted-in forecasts continue o
 next worker tick if due, without replaying missed forecasts. A send already in progress
 at the moment of takeover/resume cannot be recalled.
 
-During takeover, staff can send free-text replies from the same Digital Agronomist
+During takeover, staff can send free-text replies from the same IntelliFarms
 WhatsApp number. Staff identity, takeover/resume actions and send outcomes are recorded
 in the interaction archive; staff identity is internal, so sign a reply when appropriate.
 Corrections are new messages, not edits or deletions of messages already sent.

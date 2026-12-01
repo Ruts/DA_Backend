@@ -162,7 +162,7 @@ def public_farm(farm):
 
 PROMPTS = {
     "consent": (
-        "Welcome to Digital Agronomist. We store your phone, farm details, messages and photos "
+        "Welcome to IntelliFarms. We store your phone, farm details, messages and photos "
         "to provide farm advice using our AI provider, with authorised staff support. Farm coordinates "
         "are sent to the weather provider when you request forecasts. Advice is not a confirmed diagnosis. "
         "Weather messages are optional. Reply YES to consent, or NO to stop. "
@@ -444,7 +444,7 @@ class FarmerService:
         recent = user.get("lastInboundAt") and now - parse_time(user["lastInboundAt"]) < timedelta(hours=24)
         template = os.getenv("META_LOGIN_TEMPLATE")
         if not in_chat and not recent and not template:
-            raise HTTPException(409, "Message LOGIN to Digital Agronomist on WhatsApp, then enter that code here.")
+            raise HTTPException(409, "Message LOGIN to IntelliFarms on WhatsApp, then enter that code here.")
         code = str(secrets.randbelow(900000) + 100000)
         user["codeHash"] = self.code_hash(user, code)
         user["codeExpiresAt"] = iso(now + timedelta(minutes=10))
@@ -452,7 +452,7 @@ class FarmerService:
         user["codeAttempts"] = 0
         user.pop("code", None)
         self.save_user(user)
-        text = f"Digital Agronomist portal code: {code}. Expires in 10 minutes. Do not share it."
+        text = f"IntelliFarms portal code: {code}. Expires in 10 minutes. Do not share it."
         if in_chat:
             return text
         if recent:

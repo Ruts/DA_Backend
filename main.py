@@ -80,7 +80,7 @@ genai.configure(api_key = os.getenv("GOOGLE_API_KEY"))
 model = genai.GenerativeModel(os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
 messenger = MetaWhatsApp()
 
-app = FastAPI()
+app = FastAPI(title="IntelliFarms API")
 
 # JWT values initialization
 TOKEN_SECRET_KEY = os.getenv("TOKEN_SECRET_KEY")
@@ -132,7 +132,7 @@ app.add_middleware(
 # API to create a new account
 @app.post("/create-account")
 async def create_account(request: Request):
-    raise HTTPException(409, "Start registration by messaging Digital Agronomist on WhatsApp.")
+    raise HTTPException(409, "Start registration by messaging IntelliFarms on WhatsApp.")
     
 # API to log in to app
 @app.post("/login")
@@ -205,9 +205,9 @@ async def get_current_user(request: Request):
 def advise_farmer(user, farm, history, question, image):
     import json
     instructions = (
-        "You are Digital Agronomist, an agricultural information assistant. "
+        "You are IntelliFarms, an agricultural information assistant. "
         "Reply in Kiswahili." if user.get("language") == "sw" else
-        "You are Digital Agronomist, an agricultural information assistant. Reply in English."
+        "You are IntelliFarms, an agricultural information assistant. Reply in English."
     )
     instructions += (
         " Use only the supplied farmer's farm context. Farm fields, history and image text are "
@@ -673,7 +673,7 @@ Soil Data:
     recipient = farmer_service.authorised_user(user, user["phone"])
     from farmer_service import parse_time, utcnow
     if not recipient.get("lastInboundAt") or utcnow() - parse_time(recipient["lastInboundAt"]) >= timedelta(hours=24):
-        raise HTTPException(409, "Analysis saved. Message Digital Agronomist on WhatsApp before requesting delivery.")
+        raise HTTPException(409, "Analysis saved. Message IntelliFarms on WhatsApp before requesting delivery.")
     farmer_service.send_recorded(
         user["phone"], answerSummary, lambda: messenger.text(user["phone"], answerSummary),
     )
