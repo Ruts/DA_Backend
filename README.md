@@ -5,6 +5,591 @@ Available at: https://dabackend-c8fcgxdhdyfff7am.canadacentral-01.azurewebsites.
 This project is a FastAPI-based backend designed for digital agriculture platforms.
 It integrates soil monitoring, crop advisory, farm management, image analysis, and WhatsApp-based farmer communication using Google Gemini, Meta's direct WhatsApp Cloud API, and Azure services.
 
+## New-machine setup: complete IntelliFarms workspace
+
+This is the canonical cross-repository setup and acceptance-testing guide.
+Commands below use **Windows PowerShell** and a sample workspace at
+`C:\dev\IntelliFarms`. Run commands from the directory shown. Use a separate
+terminal for each long-running server; environment variables set in one terminal
+do not automatically apply to another.
+
+Quick navigation: [prerequisites](#1-install-prerequisites),
+[clone](#2-authenticate-and-clone),
+[automated checks](#3-run-checks-without-production-credentials),
+[development services](#4-prepare-isolated-development-services),
+[backend configuration](#5-configure-the-local-backend),
+[API and worker](#6-start-the-local-api-and-optional-worker),
+[portal](#7-start-the-portal-against-your-local-api),
+[mobile apps/devices](#8-start-both-mobile-apps),
+[WhatsApp](#9-development-whatsapp-setup-and-tests),
+[acceptance checklist](#10-end-to-end-acceptance-checklist),
+[KROM website](#11-optional-krom-corporate-website),
+[signed builds](#12-signed-androidiphone-builds),
+[troubleshooting](#13-troubleshooting),
+[production and daily workflow](#14-production-references-and-safe-daily-workflow).
+
+### Repositories, branches and responsibilities
+
+| Repository | Branch for the published baseline | Purpose |
+| --- | --- | --- |
+| [Ruts/DA_Backend](https://github.com/Ruts/DA_Backend) | `main` | FastAPI, mobile advice/photos, accounts, stations, WhatsApp webhook and worker |
+| [Ruts/dafrontend](https://github.com/Ruts/dafrontend) | `main` | Public landing page, farmer portal and administrator/staff portal |
+| [Ruts/digital-agronomist-farmer](https://github.com/Ruts/digital-agronomist-farmer) | `main` | IntelliFarms farmer app for Android/iPhone and browser preview |
+| [Ruts/digital-agronomist-staff](https://github.com/Ruts/digital-agronomist-staff) | `main` | IntelliFarms Staff app for administrators/station agronomists |
+| [KROM-SYSTEMS/krom-web](https://github.com/KROM-SYSTEMS/krom-web) | **`main`** | Optional corporate website, privacy, terms and data-deletion pages |
+
+Repository names, API hosts, deep-link schemes and native bundle identifiers
+retain their original names deliberately. The public brand is **IntelliFarms by
+KROM**, with the approved barn/silo, leaves and connected-roots logo.
+Do not rename technical identifiers merely to set up a new machine.
+KROM's default branch is `develop`; clone `main` explicitly to reproduce its
+production baseline without bringing in unrelated development changes.
+
+### Choose the testing level before configuring credentials
+
+| Level | Requirements | What it proves |
+| --- | --- | --- |
+| Offline-provider regression tests | Python/Node dependencies; no Azure/Meta credentials | Backend logic with fake storage and mocked providers; mobile domain rules and compilation |
+| Local integrated development | Separate development Cosmos/Blob resources, Gemini key, development accounts; development Meta setup for WhatsApp | Local UI/API persistence, images, permissions and external integrations |
+| Deliberate production smoke test | Authorized production test accounts and explicit permission | Actual live service behavior; real messages, AI calls and data changes may incur costs |
+
+**A successful clone/build does not provision infrastructure, create users,
+transfer credentials, verify message delivery or produce signed mobile apps.**
+There is currently no complete one-command offline stack or infrastructure
+provisioning script. Tests provide fake providers, not a persistent development
+database or reusable local login service.
+
+**Never start a second worker against production.** A local worker pointed at
+the production database can send real messages and interfere with ordering.
+Do not redirect the live webhook, re-register the service number or copy real
+farmer data into a development environment.
+
+### 1. Install prerequisites
+
+Install Git, GitHub CLI, **Node.js 24**, and **Python 3.11**. VS Code is optional.
+Node 24 is the mobile CI baseline; Python 3.11 is the backend CI/hosting baseline.
+Install Android Studio only if you need an emulator/native Android tooling.
+Install Azure CLI only if you will administer authorized development resources;
+it is not needed for mocked tests or frontend builds.
+
+Open a new PowerShell terminal and verify:
+
+```powershell
+git --version
+gh --version
+node --version
+npm --version
+py -3.11 --version
+```
+
+Windows cannot run Xcode or the iOS Simulator. Use a physical iPhone with a
+compatible Expo client, a Mac for simulator testing, or EAS cloud builds.
+The mobile repositories currently use Expo SDK 58: do not assume any installed
+Expo Go version supports that SDK.
+
+### 2. Authenticate and clone
+
+The repositories are private. Your GitHub account must have access to `Ruts`'s
+repositories and, for the optional website, the `KROM-SYSTEMS` organization.
+On a personal new machine, authenticate and configure Git credentials:
+
+```powershell
+gh auth login --hostname github.com --git-protocol https --web
+gh auth setup-git
+gh auth status
+
+New-Item -ItemType Directory -Force C:\dev\IntelliFarms | Out-Null
+Set-Location C:\dev\IntelliFarms
+
+gh repo clone Ruts/DA_Backend -- --branch main
+gh repo clone Ruts/dafrontend -- --branch main
+gh repo clone Ruts/digital-agronomist-farmer -- --branch main
+gh repo clone Ruts/digital-agronomist-staff -- --branch main
+
+# Optional; requires separate organization access.
+gh repo clone KROM-SYSTEMS/krom-web -- --branch main
+```
+
+On a shared workstation, coordinate credential changes rather than replacing
+someone else's authentication. A "Repository not found" error for a private repo
+often means the active account lacks access; it does not mean the repo is gone.
+
+Expected directories:
+
+```text
+C:\dev\IntelliFarms
+  DA_Backend
+  dafrontend
+  digital-agronomist-farmer
+  digital-agronomist-staff
+  krom-web                    (optional)
+```
+
+Use `npm ci` with committed lockfiles. Do not copy `node_modules`, Python virtual
+environments, cached credentials or generated build output from another machine.
+Do not run `npm audit fix --force` as an installation step.
+
+### 3. Run checks without production credentials
+
+Backend:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\DA_Backend
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m unittest -v `
+  test_farmer_service `
+  test_admin_service `
+  test_station_service `
+  test_conversation_history `
+  test_mobile_api
+```
+
+The documented baseline has **77 tests**. All must pass; the count can increase
+as tests are added. They mock Azure/Meta/AI and do not register a phone number or
+send real messages. Calling the virtual environment's Python directly avoids
+PowerShell script-activation policy changes.
+
+Portal:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\dafrontend
+npm ci
+npm run build
+```
+
+Run the following separately in each mobile repository:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\digital-agronomist-farmer
+# Repeat from C:\dev\IntelliFarms\digital-agronomist-staff afterward.
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npx expo-doctor
+npx expo export --platform all
+```
+
+The baseline mobile domain suites contain two farmer tests and three staff tests.
+Exports should complete for Android, iOS and web. Exporting bundles does **not**
+create an APK/IPA, perform signing or validate a physical device.
+See the troubleshooting section if Expo's online package metadata is unavailable.
+
+### 4. Prepare isolated development services
+
+Obtain development secrets through your approved password manager/secret store,
+not Git, chat, screenshots or a copied production `.env`. Use separate Azure
+resources or a deliberately isolated development database/storage account,
+separate JWT secrets, synthetic users and a development WhatsApp number.
+Limit cloud/network access to authorized operators.
+
+The API references these Cosmos container names (case-sensitive):
+
+```text
+users
+farms
+harvests
+environments
+GridImages
+soil_monitors
+chats
+whatsapp_jobs
+whatsapp_interactions
+```
+
+The API does not automatically create these containers. Have the resource owner
+provide an approved development schema matching the existing partition paths
+and indexing policies. Do not invent partition paths for legacy containers.
+Known queue/archive requirements:
+
+| Container | Partition key | TTL |
+| --- | --- | --- |
+| `whatsapp_jobs` | `/owner` | Default `-1`, permitting individual completed-job TTLs |
+| `whatsapp_interactions` | `/owner` | No automatic TTL; shared retained conversation archive |
+
+Blob containers are `grid-images`, `user-images` and `mobile-crop-images`.
+**`mobile-crop-images` must not permit anonymous public access.** Mobile crop
+photos are returned through authenticated API routes after ownership/station
+checks; do not make storage public to fix a preview error.
+
+### 5. Configure the local backend
+
+Create `C:\dev\IntelliFarms\DA_Backend\.env` privately:
+
+```dotenv
+AZURE_ENVIRONMENT=development
+COSMOS_ENDPOINT=<development Cosmos endpoint>
+COSMOS_KEY=<development Cosmos key>
+DATABASE_NAME=<development database name>
+AZURE_STORAGE_CONNECTION_STRING=<development Blob connection string>
+GOOGLE_API_KEY=<development Gemini key>
+GEMINI_MODEL=gemini-3.5-flash-lite
+TOKEN_SECRET_KEY=<unique random development secret>
+TOKEN_ALGORITHM=HS256
+PORTAL_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:8081,http://127.0.0.1:8081,http://localhost:8082,http://127.0.0.1:8082
+
+# Development WhatsApp integration only:
+WHATSAPP_BUSINESS_NUMBER=<international digits without plus>
+META_PHONE_NUMBER_ID=<development phone-number ID>
+META_WABA_ID=<development WhatsApp account ID>
+META_GRAPH_VERSION=v25.0
+META_ACCESS_TOKEN=<development system-user token>
+META_APP_SECRET=<development Meta app secret>
+META_VERIFY_TOKEN=<private development webhook verification value>
+```
+
+The model/version shown is the deployed code baseline, not a promise of future
+provider availability. Verify supported model/API versions using synthetic test
+input before changing them. Do not fix missing-model errors by guessing IDs.
+Existing process environment variables override dotenv values: check for stale
+shell settings if the API connects to the wrong resources.
+`AZURE_ENVIRONMENT=production` skips loading `.env`.
+
+Additional settings by feature:
+
+| Settings | Used for |
+| --- | --- |
+| `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD_HASH` | Create the missing first administrator in a new development database |
+| `META_WEATHER_TEMPLATE_EN`, `META_WEATHER_TEMPLATE_SW` | Approved forecast templates; weather delivery uses WhatsApp |
+| `META_LOGIN_TEMPLATE`, `META_LOGIN_LANGUAGE` | Optional approved authentication template; otherwise use `LOGIN` in WhatsApp |
+| `DA_FARM_IMAGES_KEY`, `IMAGE_STORAGE_URL`, `USER_IMAGE_STORAGE_URL` | Legacy image/SAS features; use development storage values |
+| `ROLE_PROMPT`, `IMAGE_ANALYSIS_PROMPTS`, `SOIL_MONITORING_PROMPTS`, `RECOMMENDATION_PROMPS`, `SUMMARIZE`, `PREDICT` | Legacy analysis prompt configuration; preserve the existing `RECOMMENDATION_PROMPS` spelling |
+| `STAFF_PHONES` | Legacy staff identity allowlist; not a station-permission bypass |
+| `ENABLE_EXPERIMENTAL_YIELD` | Leave unset/disabled; missing model/data dependencies are not needed for ordinary advice |
+
+#### First development administrator
+
+Generate a password hash without putting a password into command history:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\DA_Backend
+.\.venv\Scripts\python.exe -c "from getpass import getpass; from admin_service import password_hash; print(password_hash(getpass('Temporary development admin password: ')))"
+```
+
+Treat the resulting hash as sensitive. Set it privately as
+`ADMIN_BOOTSTRAP_PASSWORD_HASH`, with `ADMIN_BOOTSTRAP_EMAIL` set to your controlled
+development admin email. Start the API, sign in through the admin/staff login,
+and choose a different password of at least 12 characters when prompted.
+Remove the bootstrap settings after the initial account exists and restart.
+They do not reset an existing account's password. Administrators create/reset
+other staff accounts and assign station agronomists to active stations.
+Do not use the test suite's synthetic credentials against a running environment.
+
+### 6. Start the local API and optional worker
+
+API terminal:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\DA_Backend
+.\.venv\Scripts\python.exe -m uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Readiness check in a second terminal:
+
+```powershell
+$schema = Invoke-RestMethod http://127.0.0.1:8000/openapi.json
+$schema.info.title
+$schema.paths.PSObject.Properties.Name | Where-Object { $_ -like '/mobile/*' }
+```
+
+Expected title: `IntelliFarms API`. Mobile message, staff reply and photo routes
+must be present. Interactive documentation: `http://127.0.0.1:8000/docs`.
+OpenAPI readiness proves that the application imported; exercise authenticated
+records/photos to verify storage and provider credentials.
+
+Only if WhatsApp jobs/forecasts are needed, open one additional worker terminal:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\DA_Backend
+.\.venv\Scripts\python.exe -m uvicorn worker_app:app --host 127.0.0.1 --port 8001 --workers 1
+```
+
+Verify:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8001/health
+Start-Sleep -Seconds 7
+Invoke-RestMethod http://127.0.0.1:8001/health
+```
+
+Expect `status=running` and an advancing `lastTick` after successful ticks.
+Idle polling waits five seconds between ticks; slow work can extend the interval.
+The API process alone does not consume queued WhatsApp messages.
+Do not also run `python whatsapp_worker.py`, and do not enable worker reload or
+multiple replicas against the same environment. Stop local servers with Ctrl+C
+when finished.
+
+### 7. Start the portal against your local API
+
+Create `dafrontend\.env.development.local`:
+
+```dotenv
+VITE_API_BASE=http://127.0.0.1:8000
+```
+
+Then:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\dafrontend
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+Open `http://127.0.0.1:5173`. Farmer and admin/staff login are separate tabs.
+Farmer account creation still starts through WhatsApp; `/create-account`
+intentionally returns registration instructions instead of creating an account.
+
+Vite's development and production modes use different environment files.
+The committed `.env.production` points to the live API. To test a production
+build safely, create `.env.production.local` with the development API URL
+before `npm run build`, then use `npm run preview -- --port 4173`.
+Add the preview origin to the development backend's `PORTAL_ORIGINS` and restart
+the backend. Never assume a built preview uses the same API as `npm run dev`.
+
+### 8. Start both mobile apps
+
+Both apps default to the **live production API** if no override exists.
+Copying `.env.example` alone retains that live address. Edit `.env.local` in
+**each** repository to use your chosen development endpoint:
+
+```dotenv
+EXPO_PUBLIC_API_URL=http://127.0.0.1:8000
+```
+
+Browser previews, in separate terminals:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\digital-agronomist-farmer
+npm start -- --web --port 8081
+```
+
+```powershell
+Set-Location C:\dev\IntelliFarms\digital-agronomist-staff
+npm start -- --web --port 8082
+```
+
+Open `http://localhost:8081` and `http://localhost:8082`. Check the browser network
+panel to confirm API requests go to development, not the live hostname.
+Restart Expo after environment changes; use `npm start -- --clear` if its cache
+still contains old values. Browser authentication is memory-only; a full reload
+can require signing in again. Native tokens are stored using SecureStore.
+
+#### Physical phones and emulators
+
+Use `ipconfig` to find the development computer's LAN IPv4 address. For example,
+set `EXPO_PUBLIC_API_URL=http://192.168.1.50:8000` in each app, replacing that
+example address with the actual address. Keep API `--host 0.0.0.0`, then run:
+
+```powershell
+# Farmer terminal:
+npm start -- --lan --port 8081
+# Staff terminal, from its repository:
+npm start -- --lan --port 8082
+```
+
+Scan each terminal's QR code using an SDK-compatible Expo client.
+Use the same private network; allow only needed development ports on private
+firewall profiles. Do not expose an unauthenticated development server to the
+public internet. The Android emulator generally reaches the computer through
+`http://10.0.2.2:8000`; a phone's `127.0.0.1` refers to itself.
+Expo tunneling does not automatically tunnel the separate backend.
+
+For browser previews served at a LAN hostname/IP, add those **exact UI origins**
+to the development API's `PORTAL_ORIGINS`; native requests do not use browser
+CORS. Do not use wildcard credentialed CORS to hide a configuration error.
+Local HTTP is for compatible development clients only. If a device blocks it,
+use a trusted HTTPS development endpoint rather than weakening release security.
+The mobile code requires HTTPS for production bundles.
+
+### 9. Development WhatsApp setup and tests
+
+For a new isolated integration, configure a development Meta app/number and a
+public HTTPS callback ending in `/whatsapp/webhook`, backed by your development
+API. Meta cannot call `localhost`. Use an approved HTTPS tunnel or development
+deployment with the correct signature secret and verify token.
+Do not point the real service webhook at a laptop.
+
+With authorized development settings, this is a read-only identity check:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\DA_Backend
+.\.venv\Scripts\python.exe meta_setup.py check
+```
+
+`meta_setup.py register` and `subscribe` are **real external writes**, not routine
+new-machine setup checks. Do not run them for an already-working live number.
+See the detailed Meta onboarding and template instructions below if provisioning
+a genuinely new development number.
+
+Use a controlled test phone to complete consent, language, farm setup and
+registration. Farmer portal/mobile login uses WhatsApp codes: request a code or
+send `LOGIN` to the development service and enter that fresh code.
+Staff login is email/password and does not depend on WhatsApp activation.
+There is no shipped local bypass code or pre-seeded persistent farmer login.
+
+### 10. End-to-end acceptance checklist
+
+Use disposable development records, not another farmer's account. Verify after
+refresh or a fresh login so an optimistic UI update is not mistaken for persistence.
+
+| Area | Action | Expected evidence |
+| --- | --- | --- |
+| Branding | Open landing/login/farmer/admin surfaces and both apps | Approved barn/silo mark; no concept heading; readable at 320px and 390px |
+| Readiness | Fetch OpenAPI and worker health | `IntelliFarms API`; expected mobile paths; healthy advancing worker tick |
+| Farmer sign-in | Complete WhatsApp registration and enter a fresh login code | Correct profile; invalid/expired code is rejected |
+| Identity aliases | Use a controlled Kenyan test number in local/international forms | Same account, not duplicate histories |
+| Farm records | Add/edit a farm and choose a primary farm | Saved values persist; station follows applicable coverage rules |
+| Farm archive | Archive and restore a disposable farm | Active lists update, data retained; primary-farm rules enforced |
+| Direct text advice | Ask a farm question in the farmer mobile app | Saved farm-scoped question/answer; no WhatsApp send for that direct advice |
+| Crop photo | Submit a valid JPEG/PNG/WebP under 5 MB | Photo actually loads after refresh; advice states uncertainty |
+| History | Open recent conversation; scroll upward; send from another client | Latest messages appear; older paging works without duplicates |
+| Staff password gate | Sign in with a temporary password | Must change password before accessing farmer data |
+| Station scope | Use staff assigned to station A | Only assigned farmers accessible; cross-station direct requests denied |
+| Takeover | Pause automation and send an in-app staff reply | Farmer sees reply in shared history; no Meta message for in-app reply |
+| WhatsApp reply | Send a deliberate staff WhatsApp reply during the permitted window | Accepted/send status retained; distinguish acceptance from delivery |
+| Services | Disable/restrict chat, reports or drones using a global admin | Farmer visibility and API eligibility agree by farm/location |
+| Weather | Opt in; change daily/alternate/weekly; opt out using `STOP` | Preferences persist; development templates deliver only when due/allowed |
+| Access control | Request protected routes/photos without a token | 401/403; no anonymous mobile-photo access |
+| Session revocation | Disable/reset a disposable staff account | Previous session is rejected on subsequent protected requests |
+
+When checking direct advice versus WhatsApp delivery, do not infer success solely
+from an HTTP 200 or an image placeholder. Inspect actual rendered photos,
+persistent history, station scope and sender/delivery state.
+AI calls, cloud storage and real messaging can incur charges.
+
+### 11. Optional KROM corporate website
+
+The website's own README documents its public EmailJS, CAPTCHA and Firebase
+configuration names. Install/build/run:
+
+```powershell
+Set-Location C:\dev\IntelliFarms\krom-web
+npm ci
+npm run build
+npm run dev -- --port 5174 --strictPort
+```
+
+Visit `/privacy-policy`, `/terms-of-service` and `/data-deletion`.
+They should mention IntelliFarms. To validate prerendered production serving,
+stop the development server and run `npm start`, then open `http://localhost:3000`.
+A missing route should return 404, and policy HTML should contain its text before
+JavaScript runs. A build passing does not prove email delivery, CAPTCHA, analytics
+or form integration. Use test recipients and development provider projects.
+
+### 12. Signed Android/iPhone builds
+
+Use the intended Expo account, not a personal throwaway account. From each mobile
+repository, check existing project ownership before linking:
+
+```powershell
+npx eas-cli@latest login
+npx eas-cli@latest whoami
+npx eas-cli@latest project:info
+# Only for a project not yet linked; do not create a duplicate existing project:
+npx eas-cli@latest init
+
+npx eas-cli@latest build --profile preview --platform android
+npx eas-cli@latest build --profile production --platform ios
+```
+
+The preview Android profile creates an internal APK. The production iOS profile
+needs appropriate Apple signing/distribution access. The `simulator` profile is
+for an iOS Simulator on a Mac, not an installable physical-iPhone build.
+Google Play distribution requires the appropriate Google developer account.
+EAS builds may incur charges. Configure and verify the HTTPS API URL in the
+build environment before starting a release build: local `.env.local` should
+not be assumed to transfer to the remote builder.
+
+Keep the existing identifiers:
+
+| App | Display name | Android package / iOS bundle identifier |
+| --- | --- | --- |
+| Farmer | IntelliFarms | `com.kromsystems.digitalagronomist.farmer` |
+| Staff | IntelliFarms Staff | `com.kromsystems.digitalagronomist.staff` |
+
+New launcher icons and native permission/display-name changes require a newly
+built app package. A Git push or JavaScript export does not update installed
+binaries or submit a store release. Keep signing credentials in the approved
+Expo/platform credential stores, never Git.
+
+### 13. Troubleshooting
+
+| Symptom | Check/action |
+| --- | --- |
+| Private repo cannot be cloned | `gh auth status`; confirm selected account and organization/repository access |
+| Wrong Python or missing imports | Use `.\.venv\Scripts\python.exe`; install `requirements-dev.txt` into that environment |
+| `.env` seems ignored | Run from repo root; check existing process variables and `AZURE_ENVIRONMENT`; restart API |
+| API fails before OpenAPI | Check development Cosmos/Blob connection values and network access; tests passing is not proof of live credentials |
+| Portal suddenly touches production | Check Vite mode and `.env.production.local`; inspect Network requests; rebuild after changes |
+| Mobile app touches production | Set `EXPO_PUBLIC_API_URL` in each app; `.env.example` contains the live URL; restart Metro |
+| Browser CORS failure | Match UI origin including scheme/host/port in `PORTAL_ORIGINS`; restart API |
+| Phone cannot reach API | Use computer LAN IP, same network, API `0.0.0.0` and private firewall rules; no phone `localhost` |
+| Port already in use | Use `Get-NetTCPConnection -LocalPort 8000 -State Listen`; identify owner; stop only your own server or choose another port and update config |
+| Farmer has no login code | Complete WhatsApp registration; use development Meta credentials and a fresh `LOGIN`; staff credentials do not authenticate a farmer |
+| Staff list is empty/access denied | Check password-change gate, role, active station assignment, farm coordinates and coverage |
+| No incoming WhatsApp reply | Check development HTTPS webhook/signature settings, worker health, durable job status, model availability and permitted reply window |
+| Photo is blank | Inspect authenticated photo request and actual image load; keep `mobile-crop-images` private |
+| Weather does not arrive | Check explicit consent, coordinates, enabled service, takeover, due time/timezone and approved development templates |
+| Advice request timed out | Refresh history and inspect the original request; do not send a new duplicate blindly |
+| Expo client incompatible | Use an SDK-58-compatible client or deliberately provision a supported development build |
+| Expo metadata recommends unavailable patches | Verify registry/package availability; do not blindly upgrade or change lockfiles |
+| npm registry 429/TLS error | Retry later or ask the network/registry administrator; do not disable certificate validation |
+
+If Expo's online metadata is unavailable/inconsistent, this diagnostic uses the
+installed SDK metadata:
+
+```powershell
+$env:EXPO_OFFLINE = '1'
+npx expo-doctor
+Remove-Item Env:\EXPO_OFFLINE
+```
+
+An offline doctor check is not an authoritative fresh dependency security audit.
+Do not globally change registries or authentication to bypass a corporate proxy.
+Do not install packages until an actual missing-dependency error or intentional
+manifest change requires it.
+
+### 14. Production references and safe daily workflow
+
+These are references, not default targets for destructive integration tests:
+
+| Service | Address |
+| --- | --- |
+| Public portal | https://blue-ground-0d23b180f.1.azurestaticapps.net |
+| API | https://dabackend-c8fcgxdhdyfff7am.canadacentral-01.azurewebsites.net |
+| Worker health | https://dabackend-whatsapp-worker.azurewebsites.net/health |
+| Privacy | https://www.kromsystems.com/privacy-policy |
+| Terms | https://www.kromsystems.com/terms-of-service |
+| Deletion instructions | https://www.kromsystems.com/data-deletion |
+
+Obtain current DNS/custom-domain and Meta display-name status from the operator;
+do not assume an old setup note means a binding or name change is complete.
+Live profile photos, approved WhatsApp display names, Git repository names and
+mobile app names are separate settings.
+
+Before daily work in each repo:
+
+```powershell
+git status --short
+git pull --ff-only
+git switch -c your-topic-branch
+```
+
+Resolve existing work before pulling if necessary; never use force resets to
+discard someone else's changes. After an intentional dependency change, refresh
+dependencies with the appropriate package manager. Stage explicit source files,
+review `git diff --cached`, then commit/push the topic branch and review CI.
+Pushing `main` can trigger real deployments: backend CI deploys the API and
+single worker; portal CI deploys the website; mobile CI validates exports but
+does not publish app stores; KROM production publication is through `main`.
+
+**Never commit `.env`, passwords, tokens, signing keys, customer data, `.venv`,
+`__pycache__`, `node_modules` or generated build artifacts.**
+Check `git status` carefully: not every repository ignores every generated path.
+`VITE_*` and `EXPO_PUBLIC_*` are bundled public values, never secret storage.
+Document-only edits need no application build unless repository documentation
+checks require one; behavior changes should run the relevant checks above.
+
 ## WhatsApp-first service
 
 Farmers start by messaging the service number. Guided registration captures consent,
@@ -186,7 +771,10 @@ are coalesced rather than sending a backlog. Schedule changes invalidate queued 
 Monitor jobs with `pending`, `failed`, `sending` or `delivery_unknown` status and
 Meta delivery-failure logs. Pre-send failures retry up to five times with backoff.
 An earlier retrying or failed inbound job blocks that farmer's later messages to
-preserve registration order; investigate failed jobs promptly. Other farmers continue.
+preserve registration order; investigate failed jobs promptly. Exhausted advice
+failures send an unavailability notice when permitted and finish as `failed_advice`,
+retaining the failure without blocking subsequent questions. Registration failures
+still block later steps. Other farmers continue.
 An uncertain send is deliberately **not** retried automatically: check Meta's
 message/delivery records before manually reconciling it to avoid duplicate messages.
 If the worker crashes during `sending`, inspect that job the same way. This is not
@@ -197,12 +785,15 @@ Forecasts use Open-Meteo's next three days of temperature and rainfall data.
 Only coordinates are sent to the weather provider; farm photos go to the configured
 AI provider for analysis. Open-Meteo's public endpoint is for eligible non-commercial
 use; review its current terms and provision a commercial plan/endpoint before charging
-for this service. Photos are processed transiently; chat records retain the Meta media
-ID and caption, not an independently archived image. Establish a retention/deletion
-policy for farmer and chat records before a real pilot.
+for this service. WhatsApp photos are retrieved transiently; interaction records
+retain the Meta media ID and caption, not an independently archived WhatsApp image.
+Direct mobile crop photos are instead persisted in private `mobile-crop-images`
+storage and served through authenticated routes. Establish a retention/deletion
+policy covering farmer records, chats, interaction archives and stored mobile photos
+before a real pilot.
 
 Tests: `python -m pip install -r requirements-dev.txt`, then
-`python -m unittest -v test_farmer_service test_admin_service test_station_service`. These tests use fake storage and mocked
+`python -m unittest -v test_farmer_service test_admin_service test_station_service test_conversation_history test_mobile_api`. These tests use fake storage and mocked
 providers; they do not register a number or send real messages.
 
 ### Stations and farmer-visible services
@@ -300,67 +891,11 @@ Auth: JWT (python-jose)
 
 Image Processing: Pillow (PIL)
 
-## ⚙️ Setup & Installation
-1. Clone Repository
-git clone https://github.com/your-username/farm-management-api.git
-cd farm-management-api
+## Setup reference
 
-2. Create & Activate Virtual Environment
-python -m venv venv
-source venv/bin/activate   # macOS/Linux
-venv\Scripts\activate      # Windows
-
-3. Install Dependencies
-pip install -r requirements.txt
-
-4. Environment Variables
-
-Create a .env file in the project root with the following:
-
-### Google Gemini
-GOOGLE_API_KEY=your_google_api_key
-ROLE_PROMPT="You are an agronomist assistant..."
-IMAGE_ANALYSIS_PROMPTS="Analyze crop images..."
-SOIL_MONITORING_PROMPTS="Analyze soil data..."
-RECOMMENDATION_PROMPS="Provide farm recommendations..."
-SUMMARIZE="Summarize insights..."
-
-### Meta WhatsApp and portal configuration
-```text
-WHATSAPP_BUSINESS_NUMBER=<international-digits-without-plus>
-META_PHONE_NUMBER_ID=<Meta-phone-number-ID>
-META_WABA_ID=<WhatsApp-Business-Account-ID>
-META_GRAPH_VERSION=<supported-version-for-your-app>
-META_ACCESS_TOKEN=<system-user-token>
-META_APP_SECRET=<Meta-app-secret>
-META_VERIFY_TOKEN=<random-private-webhook-verification-token>
-META_WEATHER_TEMPLATE_EN=<approved-English-weather-template>
-META_WEATHER_TEMPLATE_SW=<approved-Swahili-weather-template>
-META_LOGIN_TEMPLATE=<optional-approved-authentication-template>
-META_LOGIN_LANGUAGE=en_US
-STAFF_PHONES=<comma-separated-international-staff-phone-numbers>
-PORTAL_ORIGINS=https://<portal-host>,http://localhost:5173
-GEMINI_MODEL=<supported-multimodal-model-ID>
-```
-
-### Azure
-AZURE_STORAGE_CONNECTION_STRING=your_storage_conn_string
-DA_FARM_IMAGES_KEY=your_blob_account_key
-IMAGE_STORAGE_URL=https://yourstorageaccount.blob.core.windows.net/grid-images
-COSMOS_ENDPOINT=your_cosmos_endpoint
-COSMOS_KEY=your_cosmos_key
-DATABASE_NAME=farm_db
-
-### JWT
-TOKEN_SECRET_KEY=your_secret_key
-TOKEN_ALGORITHM=HS256
-
-5. Run Server
-uvicorn main:app --reload
-
-
-API available at:
-👉 http://127.0.0.1:8000
+Use the complete new-machine guide above. It replaces the former placeholder
+clone URLs and legacy installation snippets. The following endpoint overview is
+not a complete API specification; use the running API's `/docs` and OpenAPI.
 
 ## 📖 API Endpoints
 ### Authentication
@@ -401,6 +936,14 @@ GET /grid-images → Retrieve farm images (SAS URL).
 
 ### AI Chat & Analysis
 
+POST /mobile/messages -> Authenticated direct text/photo advice with request IDs.
+
+POST /mobile/staff/conversations/{phone}/messages -> Station-authorized in-app staff reply.
+
+GET /mobile/photos/{chat_id} -> Authorized private mobile crop-photo retrieval.
+
+GET /chat-history/page -> Paged shared conversation history.
+
 POST /chat → Store authenticated farmer chat.
 
 GET /chat-history → Retrieve the authenticated farmer's chat history.
@@ -426,7 +969,8 @@ PATCH /profiles/{phone}/farms/{farm_id} → Edit farm details.
 PUT /profiles/{phone}/weather → Opt in/out and set forecast preferences.
 
 ### Crop Yield Prediction
-POST /predict → Predict crop yield from soil data and aerial images using prebuilt models
+POST /predict -> Experimental yield prediction; disabled unless explicitly enabled
+and provisioned with the required model/data/dependencies.
 
 ## 🔐 Security Notes
 
